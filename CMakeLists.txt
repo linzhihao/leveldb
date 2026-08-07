@@ -517,3 +517,7 @@ if(LEVELDB_INSTALL)
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}"
   )
 endif(LEVELDB_INSTALL)
+
+# Optional shared-nothing multi-node tablet / proxy layer (does not modify
+# the LevelDB engine). See cluster/README.md.
+add_subdirectory("cluster")
