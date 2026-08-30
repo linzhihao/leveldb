@@ -9,7 +9,7 @@
   <body>
     <header class="topbar">
       <h1>LevelDB 核心实现可视化</h1>
-      <p>对照源码走读写路径、读路径、SkipList、WAL / SSTable、Compaction 与 Version</p>
+      <p>对照源码走写路径、读路径、SkipList、WAL / SSTable、Compaction 与 Version</p>
     </header>
 
     <nav class="sidenav" aria-label="模块导航">
@@ -64,7 +64,8 @@
             </article>
           </div>
           <div class="arrow">CompactMemTable / BuildTable</div>
-          <div class="card">
+          <div class="card node sst" data-src="version" id="overview-levels-card">
+            <div class="tag">*.ldb / Version::files_</div>
             <div class="levels" id="overview-levels">
               <div class="level-row">
                 <div class="lvl">L0</div>
@@ -94,6 +95,7 @@
               <span><i class="dot" style="background:var(--l0)"></i>L0 文件可互相重叠</span>
               <span><i class="dot" style="background:var(--sst)"></i>L≥1 二分查找文件</span>
             </div>
+            <p class="hint">点击此区域对照 Version 源码</p>
           </div>
           <div class="arch-row">
             <article class="node l0" data-src="version">

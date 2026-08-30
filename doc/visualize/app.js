@@ -168,14 +168,28 @@
   /* ---------- Read path ---------- */
   let readStep = 0;
 
+  function readVars() {
+    const key = ($("#read-key").value || "foo").trim() || "foo";
+    const snap = Math.max(0, Number($("#read-snap").value) || 0);
+    return { key, snap, newer: snap + 2 };
+  }
+
+  function fillRead(text) {
+    const v = readVars();
+    return text
+      .replace(/\{key\}/g, v.key)
+      .replace(/\{snap\}/g, String(v.snap))
+      .replace(/\{newer\}/g, String(v.newer));
+  }
+
   function renderRead() {
     const step = READ_STEPS[readStep];
     $("#read-step-label").textContent = `${readStep + 1} / ${READ_STEPS.length}  ${step.title}`;
-    $("#read-desc").innerHTML = `<strong>${step.title}</strong><p>${step.desc}</p>`;
+    $("#read-desc").innerHTML = `<strong>${step.title}</strong><p>${fillRead(step.desc)}</p>`;
     $("#read-layers").innerHTML = step.layers
       .map(
         (l) =>
-          `<div class="layer ${l.state}"><div><strong>${l.title}</strong></div><div class="hint">${l.body}</div></div>`
+          `<div class="layer ${l.state}"><div><strong>${fillRead(l.title)}</strong></div><div class="hint">${fillRead(l.body)}</div></div>`
       )
       .join("");
     $("#read-prev").disabled = readStep === 0;
@@ -192,9 +206,13 @@
     renderRead();
   });
   $("#read-reset").addEventListener("click", () => {
+    $("#read-key").value = "foo";
+    $("#read-snap").value = "9";
     readStep = 0;
     renderRead();
   });
+  $("#read-key").addEventListener("input", renderRead);
+  $("#read-snap").addEventListener("input", renderRead);
 
   /* ---------- SkipList ---------- */
   const MAX_H = 5;

@@ -352,22 +352,22 @@ const READ_STEPS = [
   {
     src: "read",
     title: "钉住 snapshot",
-    desc: "若 ReadOptions.snapshot 为空，用 LastSequence()。之后只接受 sequence ≤ snapshot 的版本。",
+    desc: "若 ReadOptions.snapshot 为空，用 LastSequence()。之后只接受 sequence ≤ snapshot 的版本。当前查找 {key}，snapshot={snap}。",
     layers: [
-      { id: "snap", title: "snapshot = 9", body: "LookupKey(foo, 9) → memtable_key / internal_key", state: "active" },
-      { id: "mem", title: "mem_", body: "foo@11=new（不可见） / foo@7=v3", state: "" },
-      { id: "imm", title: "imm_", body: "foo@4=v1", state: "" },
-      { id: "l0", title: "L0 SST #14,#13", body: "范围都覆盖 foo，从新文件往旧文件扫", state: "" },
+      { id: "snap", title: "snapshot = {snap}", body: "LookupKey({key}, {snap}) → memtable_key / internal_key", state: "active" },
+      { id: "mem", title: "mem_", body: "{key}@{newer}=new（不可见） / {key}@7=v3", state: "" },
+      { id: "imm", title: "imm_", body: "{key}@4=v1", state: "" },
+      { id: "l0", title: "L0 SST #14,#13", body: "范围都覆盖 {key}，从新文件往旧文件扫", state: "" },
       { id: "ln", title: "L1+ SST", body: "FindFile 二分，每层最多查一个文件", state: "" },
     ],
   },
   {
     src: "read",
     title: "查 mem_",
-    desc: "SkipList Seek 到 ≥ LookupKey 的第一条。foo@11 的 seq 大于 9，比较时排在更前但 Seek 会跳过「更新的」——InternalKey 比较让 seq=9 的探测键落在 foo@11 之后、foo@7 处。",
+    desc: "SkipList Seek 到 ≥ LookupKey 的第一条。{key}@{newer} 的 seq 大于 {snap}，比较时排在更前；探测键 {key}@{snap} 落在它之后、可见版本 {key}@7 处。",
     layers: [
-      { id: "snap", title: "snapshot = 9", body: "只看 seq ≤ 9", state: "" },
-      { id: "mem", title: "mem_ 命中", body: "foo@7 = v3，type=kTypeValue → 返回", state: "hit" },
+      { id: "snap", title: "snapshot = {snap}", body: "只看 seq ≤ {snap}", state: "" },
+      { id: "mem", title: "mem_ 命中", body: "{key}@7 = v3，type=kTypeValue → 返回", state: "hit" },
       { id: "imm", title: "imm_", body: "不会走到", state: "" },
       { id: "l0", title: "L0", body: "不会走到", state: "" },
       { id: "ln", title: "L1+", body: "不会走到", state: "" },
@@ -376,9 +376,9 @@ const READ_STEPS = [
   {
     src: "read",
     title: "mem 没有可见版本",
-    desc: "假设 mem 里没有 foo。继续 imm_->Get。仍没有则 Version::Get。",
+    desc: "假设换一个 mem 里没有的 key（示意为 {key} 不在 mem/imm）。继续 imm_->Get。仍没有则 Version::Get。",
     layers: [
-      { id: "snap", title: "snapshot = 9", body: "key = bar", state: "" },
+      { id: "snap", title: "snapshot = {snap}", body: "key = {key}", state: "" },
       { id: "mem", title: "mem_ miss", body: "Get 返回 false", state: "miss" },
       { id: "imm", title: "imm_ miss", body: "Get 返回 false", state: "miss" },
       { id: "l0", title: "L0 待扫", body: "ForEachOverlapping 从最新文件开始", state: "active" },
@@ -388,9 +388,9 @@ const READ_STEPS = [
   {
     src: "readVersion",
     title: "Version::Get 扫 SST",
-    desc: "L0 可能多个文件重叠，必须从新到旧。TableCache 打开 table，走 InternalGet。",
+    desc: "L0 可能多个文件重叠，必须从新到旧。TableCache 打开 table，走 InternalGet。查找 {key}。",
     layers: [
-      { id: "snap", title: "snapshot = 9", body: "key = bar", state: "" },
+      { id: "snap", title: "snapshot = {snap}", body: "key = {key}", state: "" },
       { id: "mem", title: "mem_ miss", body: "", state: "miss" },
       { id: "imm", title: "imm_ miss", body: "", state: "miss" },
       { id: "l0", title: "L0 #14 miss → #13 命中", body: "第一次 miss 的文件记入 GetStats.seek_file，可能触发 seek compaction", state: "hit" },
