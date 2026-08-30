@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LevelDB 核心实现可视化</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>LevelDB 核心实现可视化</h1>
+      <p>对照源码走写路径、读路径、SkipList、WAL / SSTable、Compaction 与 Version</p>
+    </header>
+
+    <nav class="sidenav" aria-label="模块导航">
+      <h2>模块</h2>
+      <button class="nav-btn active" data-panel="overview"><span class="num">01</span>总览</button>
+      <button class="nav-btn" data-panel="ikey"><span class="num">02</span>Internal Key</button>
+      <button class="nav-btn" data-panel="write"><span class="num">03</span>写路径</button>
+      <button class="nav-btn" data-panel="read"><span class="num">04</span>读路径</button>
+      <button class="nav-btn" data-panel="skiplist"><span class="num">05</span>SkipList</button>
+      <button class="nav-btn" data-panel="format"><span class="num">06</span>WAL / SSTable</button>
+      <button class="nav-btn" data-panel="compact"><span class="num">07</span>Compaction</button>
+      <button class="nav-btn" data-panel="version"><span class="num">08</span>Version / 恢复</button>
+    </nav>
+
+    <main>
+      <section id="overview" class="panel active">
+        <h2>LSM 总览</h2>
+        <p class="lead">
+          一次写入先追加 WAL，再插入内存 SkipList（<code>mem_</code>）。
+          memtable 写满后冻结为 <code>imm_</code>，后台刷成 SST。
+          磁盘上按 7 层组织：L0 文件可重叠，L1–L6 不重叠。点击组件查看职责与源码入口。
+        </p>
+        <div class="arch">
+          <div class="arch-row">
+            <article class="node meta" data-src="client">
+              <div class="tag">API</div>
+              <h3>Client</h3>
+              <p>Put / Delete / Write / Get / Iterator</p>
+            </article>
+            <article class="node meta" data-src="dbimpl">
+              <div class="tag">db/db_impl.cc</div>
+              <h3>DBImpl</h3>
+              <p>协调写队列、快照、后台 compact</p>
+            </article>
+          </div>
+          <div class="arrow">写 ↓　　读 ↓</div>
+          <div class="arch-row">
+            <article class="node wal" data-src="wal">
+              <div class="tag">*.log</div>
+              <h3>WAL</h3>
+              <p>先落日志，崩溃后可重放</p>
+            </article>
+            <article class="node mem" data-src="mem">
+              <div class="tag">mem_</div>
+              <h3>MemTable</h3>
+              <p>SkipList + Arena，当前可写</p>
+            </article>
+            <article class="node imm" data-src="imm">
+              <div class="tag">imm_</div>
+              <h3>Immutable MemTable</h3>
+              <p>已冻结，等待刷盘</p>
+            </article>
+          </div>
+          <div class="arrow">CompactMemTable / BuildTable</div>
+          <div class="card node sst" data-src="version" id="overview-levels-card">
+            <div class="tag">*.ldb / Version::files_</div>
+            <div class="levels" id="overview-levels">
+              <div class="level-row">
+                <div class="lvl">L0</div>
+                <div class="files">
+                  <span class="file-chip overlap">#12 a–m</span>
+                  <span class="file-chip overlap">#13 f–z</span>
+                  <span class="file-chip overlap">#14 b–p</span>
+                  <span class="file-chip overlap">可重叠</span>
+                </div>
+              </div>
+              <div class="level-row">
+                <div class="lvl">L1</div>
+                <div class="files">
+                  <span class="file-chip">#8 a–g</span>
+                  <span class="file-chip">#9 h–q</span>
+                  <span class="file-chip">#10 r–z</span>
+                </div>
+              </div>
+              <div class="level-row">
+                <div class="lvl">L2+</div>
+                <div class="files">
+                  <span class="file-chip">范围不重叠，容量约 10^L MB</span>
+                </div>
+              </div>
+            </div>
+            <div class="legend">
+              <span><i class="dot" style="background:var(--l0)"></i>L0 文件可互相重叠</span>
+              <span><i class="dot" style="background:var(--sst)"></i>L≥1 二分查找文件</span>
+            </div>
+            <p class="hint">点击此区域对照 Version 源码</p>
+          </div>
+          <div class="arch-row">
+            <article class="node l0" data-src="version">
+              <div class="tag">VersionSet</div>
+              <h3>Version</h3>
+              <p>每层 SST 列表 + 引用计数</p>
+            </article>
+            <article class="node meta" data-src="manifest">
+              <div class="tag">CURRENT / MANIFEST</div>
+              <h3>元数据</h3>
+              <p>VersionEdit 追加到 MANIFEST</p>
+            </article>
+            <article class="node compact" data-src="compact">
+              <div class="tag">后台线程</div>
+              <h3>Compaction</h3>
+              <p>合并、丢旧值、推进层次</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="ikey" class="panel">
+        <h2>Internal Key</h2>
+        <p class="lead">
+          磁盘与内存里比较的不是用户 key，而是
+          <code>user_key + tag</code>。tag 把 sequence 与 type 打进 8 字节：
+          <code>(sequence &lt;&lt; 8) | type</code>。同用户 key 时，更大的 sequence 排在前面。
+        </p>
+        <div class="row">
+          <label class="field">user_key
+            <input id="ikey-user" type="text" value="foo" maxlength="16" />
+          </label>
+          <label class="field">sequence
+            <input id="ikey-seq" type="number" min="0" value="7" />
+          </label>
+          <label class="field">type
+            <select id="ikey-type">
+              <option value="1">kTypeValue = 1</option>
+              <option value="0">kTypeDeletion = 0</option>
+            </select>
+          </label>
+          <button class="btn primary" id="ikey-add">加入比较表</button>
+          <button class="btn" id="ikey-reset">清空</button>
+        </div>
+        <div class="card">
+          <div class="hint">当前编码（示意：user_key 按 ASCII，tag 为 little-endian 8 字节）</div>
+          <div class="bytes" id="ikey-bytes"></div>
+          <p class="hint" id="ikey-explain"></p>
+        </div>
+        <table class="table" id="ikey-table">
+          <thead>
+            <tr>
+              <th>排序后</th>
+              <th>user_key</th>
+              <th>seq</th>
+              <th>type</th>
+              <th>比较规则</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section id="write" class="panel">
+        <h2>写路径步进</h2>
+        <p class="lead">
+          多个线程把 <code>Writer</code> 挂到 <code>writers_</code>，只有队首真正写。
+          队首可把后续小批量拼进 <code>BuildBatchGroup</code>，先写 WAL，再插入 memtable。
+        </p>
+        <div class="stepper">
+          <button class="btn" id="write-prev">上一步</button>
+          <button class="btn primary" id="write-next">下一步</button>
+          <span class="step-index" id="write-step-label"></span>
+        </div>
+        <div class="scene">
+          <div class="card">
+            <div class="hint">writers_ 队列（队首负责落盘）</div>
+            <div class="queue" id="write-queue"></div>
+          </div>
+          <div class="arch-row">
+            <div class="card" style="flex:1">
+              <div class="hint">WAL 000123.log</div>
+              <div id="write-wal" class="records"></div>
+            </div>
+            <div class="card" style="flex:1">
+              <div class="hint">mem_ / 容量</div>
+              <div id="write-mem"></div>
+              <p class="hint" id="write-room"></p>
+            </div>
+          </div>
+          <div class="card" id="write-desc"></div>
+        </div>
+      </section>
+
+      <section id="read" class="panel">
+        <h2>读路径步进</h2>
+        <p class="lead">
+          <code>Get</code> 先钉住 snapshot sequence，再按 mem → imm → SST 查找。
+          SST 内：Footer 找 index，Bloom 过滤，再读 data block 的 restart 区间。
+        </p>
+        <div class="row">
+          <label class="field">查找 key
+            <input id="read-key" type="text" value="foo" />
+          </label>
+          <label class="field">snapshot seq
+            <input id="read-snap" type="number" value="9" min="0" />
+          </label>
+          <button class="btn" id="read-reset">重置</button>
+        </div>
+        <div class="stepper">
+          <button class="btn" id="read-prev">上一步</button>
+          <button class="btn primary" id="read-next">下一步</button>
+          <span class="step-index" id="read-step-label"></span>
+        </div>
+        <div class="layer-stack" id="read-layers"></div>
+        <div class="card" id="read-desc" style="margin-top:12px"></div>
+      </section>
+
+      <section id="skiplist" class="panel">
+        <h2>SkipList / MemTable</h2>
+        <p class="lead">
+          MemTable 底层是无锁读的 SkipList。节点分配在 Arena 上，插入后永不删除。
+          高度以 1/4 概率递增，最大 12。查找从最高层向右，再下一层。
+        </p>
+        <div class="row">
+          <label class="field">key
+            <input id="skip-key" type="text" value="grape" maxlength="12" />
+          </label>
+          <label class="field">高度（0=随机）
+            <input id="skip-height" type="number" min="0" max="5" value="0" />
+          </label>
+          <button class="btn primary" id="skip-insert">插入</button>
+          <button class="btn" id="skip-find">查找路径</button>
+          <button class="btn" id="skip-reset">重置示例</button>
+        </div>
+        <div class="skip-wrap">
+          <svg id="skip-svg" width="920" height="260"></svg>
+        </div>
+        <p class="hint" id="skip-status"></p>
+      </section>
+
+      <section id="format" class="panel">
+        <h2>WAL 与 SSTable 布局</h2>
+        <p class="lead">
+          WAL 按 32KB block 切分，记录头 7 字节：crc32c + length + type。
+          跨块用 FIRST / MIDDLE / LAST。SSTable 从文件尾部 Footer 反查 index 与 filter。
+        </p>
+        <h3>WAL 32KB blocks</h3>
+        <div class="wal-blocks" id="wal-view"></div>
+        <h3 style="margin-top:22px">SSTable *.ldb</h3>
+        <div class="arch-row">
+          <div class="sst-layout" id="sst-layout" style="flex:1"></div>
+          <div class="card" style="flex:1" id="sst-detail">点击左侧区域</div>
+        </div>
+      </section>
+
+      <section id="compact" class="panel">
+        <h2>Compaction 沙盘</h2>
+        <p class="lead">
+          L0 文件数 ≥ 4 触发合并；L≥1 按容量 10^L MB。
+          选出 L 的一个文件，以及 L+1 中所有重叠文件，归并后写新文件。
+          被更新的 snapshot 之后的旧版本、以及底层已无覆盖的删除标记会被丢掉。
+        </p>
+        <div class="row">
+          <button class="btn primary" id="c-l0">演示 L0 → L1</button>
+          <button class="btn" id="c-ln">演示 L1 → L2</button>
+          <button class="btn" id="c-trivial">演示 Trivial Move</button>
+          <button class="btn" id="c-reset">重置沙盘</button>
+        </div>
+        <div class="card">
+          <div class="hint">key 空间 a — z，色条表示文件范围</div>
+          <div id="c-levels"></div>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <div class="hint">归并时的 drop 规则（smallest_snapshot = 5）</div>
+          <div class="kv-list" id="c-keys"></div>
+        </div>
+        <div class="card" style="margin-top:12px" id="c-desc"></div>
+      </section>
+
+      <section id="version" class="panel">
+        <h2>Version 与恢复</h2>
+        <p class="lead">
+          每次 compact / flush 产生一个 <code>VersionEdit</code>：增删 SST、更新 log number。
+          <code>LogAndApply</code> 把它追加到 MANIFEST，再安装新 Version。
+          崩溃后读 CURRENT → MANIFEST，再重放未刷盘的 WAL。
+        </p>
+        <div class="stepper">
+          <button class="btn" id="ver-prev">上一步</button>
+          <button class="btn primary" id="ver-next">下一步</button>
+          <span class="step-index" id="ver-step-label"></span>
+        </div>
+        <div class="timeline" id="ver-timeline"></div>
+        <div class="card" style="margin-top:12px" id="ver-desc"></div>
+      </section>
+    </main>
+
+    <aside class="source-panel" id="source-panel">
+      <h2>源码对照</h2>
+      <div class="source-file" id="src-file">点击左侧组件或步进</div>
+      <div class="source-fn" id="src-fn"></div>
+      <p class="source-note" id="src-note"></p>
+      <pre id="src-code"></pre>
+    </aside>
+
+    <script src="model.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
